@@ -1,0 +1,185 @@
+/** =========================================
+ * Student Registration Cards for Google Docs + Sheets
+ * - Sidebar form in a Doc
+ * - Appends to a Sheet (with Date of Entry)
+ * - Inserts a formatted card into the Doc
+ * ========================================= */
+
+const SHEET_NAME = 'Student Registration Cards (Log)';
+const PROP_KEY_SHEET_ID = 'Student Registration_CARDS_SHEET_ID';
+
+function onOpen() {
+  DocumentApp.getUi().createMenu('Student Registration Card')
+    .addItem('Open Form', 'showSidebar')
+    .addToUi();
+}
+
+function showSidebar() {
+  const html = HtmlService.createTemplateFromFile('Sidebar').evaluate()
+    .setTitle('New Student Registration Card')
+    .setWidth(360);
+  DocumentApp.getUi().showSidebar(html);
+}
+
+/** Get or create the log sheet, saving its ID in Doc properties. */
+function getOrCreateLogSheet_() {
+  const props = PropertiesService.getDocumentProperties();
+  let sheetId = props.getProperty(PROP_KEY_SHEET_ID);
+  let ss, sheet;
+
+  if (sheetId) {
+    try {
+      ss = SpreadsheetApp.openById(sheetId);
+      sheet = ss.getSheetByName(SHEET_NAME) || ss.insertSheet(SHEET_NAME);
+      ensureHeader_(sheet);
+      return sheet;
+    } catch (e) {
+      // fall through to create afresh
+    }
+  }
+
+  const doc = DocumentApp.getActiveDocument();
+  ss = SpreadsheetApp.create(`${doc.getName()} — ${SHEET_NAME}`);
+  sheet = ss.getActiveSheet().setName(SHEET_NAME);
+  ensureHeader_(sheet);
+
+  props.setProperty(PROP_KEY_SHEET_ID, ss.getId());
+  return sheet;
+}
+
+/** Ensure the header row and basic formatting exist. */
+function ensureHeader_(sheet) {
+  const headers = [
+    'Date of Entry', // date & time
+    'Name', 'Age', 'Grade', 'School',
+    'Personality Adjectives', 'Hobby',
+    'Favorite Books',
+    'Academic Experience',
+    'Meta-cognition',
+    "Interviewer\'s Notes",
+    'Assessment — Overall',
+    'Assessment — Evidence',
+    'Assessment — Main Idea/Theme',
+    'Assessment — Interaction of Ideas',
+    'Assessment — Vocab/Language',
+    'Assessment — Structure',
+    'Assessment — Point-of-view',
+    'Writing Review',
+    'Doc URL'
+  ];
+
+  const existing = sheet.getRange(1, 1, 1, headers.length).getValues()[0];
+  const needsHeader = existing.filter(String).length === 0;
+
+  if (needsHeader) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+    sheet.autoResizeColumns(1, headers.length);
+    // Format the Date of Entry column to show date & time
+    sheet.getRange('A2:A').setNumberFormat('yyyy-mm-dd hh:mm');
+  }
+}
+
+/** Submit handler called by the sidebar. */
+function submitCard(form) {
+  const sheet = getOrCreateLogSheet_();
+  const ts = new Date(); // stored as a Date so the sheet can format it
+  const doc = DocumentApp.getActiveDocument();
+  const docUrl = doc.getUrl();
+
+  // Append a row to the sheet
+  const row = [
+    ts,
+    form.name || '',
+    form.age || '',
+    form.grade || '',
+    form.school || '',
+    form.personality || '',
+    form.hobby || '',
+    form.favoriteBooks || '',
+    form.academicExperience || '',
+    form.metaCognition || '',
+    form.interviewerNotes || '',
+    form.assessOverall || '',
+    form.assessEvidence || '',
+    form.assessMainIdea || '',
+    form.assessInteraction || '',
+    form.assessVocabLang || '',
+    form.assessStructure || '',
+    form.assessPOV || '',
+    form.writingReview || '',
+    docUrl
+  ];
+  sheet.appendRow(row);
+
+  // Insert a formatted card in the Doc
+  insertCardIntoDoc_(form, ts);
+
+  return { ok: true, sheetUrl: sheet.getParent().getUrl() };
+}
+
+/** Insert a nicely formatted “Student Registration card” into the Doc. */
+function insertCardIntoDoc_(form, ts) {
+  const body = DocumentApp.getActiveDocument().getBody();
+
+  if (body.getNumChildren() > 0) {
+    body.appendPageBreak();
+  }
+
+  body.appendParagraph(`${form.name || 'Unnamed'} — Student Registration Card`)
+    .setHeading(DocumentApp.ParagraphHeading.HEADING1);
+
+  body.appendParagraph(
+    `Date of Entry: ${Utilities.formatDate(ts, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')}`
+  )
+    .setBold(false)
+    .setItalic(true);
+
+  body.appendParagraph('Profile').setHeading(DocumentApp.ParagraphHeading.HEADING2);
+
+  const profile = [
+    ['Name', form.name || ''],
+    ['Age', form.age || ''],
+    ['Grade', form.grade || ''],
+    ['School', form.school || ''],
+    ['Personality adjectives', form.personality || ''],
+    ['Hobby', form.hobby || ''],
+    ['Favorite books', form.favoriteBooks || ''],
+    ['Academic experience', form.academicExperience || ''],
+    ['Meta-cognition', form.metaCognition || ''],
+    ["Interviewer\'s Notes", form.interviewerNotes || '']
+  ];
+  appendKeyValueTable_(body, profile);
+
+  body.appendParagraph('Assessment Result').setHeading(DocumentApp.ParagraphHeading.HEADING2);
+
+  const assess = [
+    ['Overall', form.assessOverall || ''],
+    ['Evidence', form.assessEvidence || ''],
+    ['Main Idea/Theme', form.assessMainIdea || ''],
+    ['Interaction of Ideas', form.assessInteraction || ''],
+    ['Vocab/Language', form.assessVocabLang || ''],
+    ['Structure', form.assessStructure || ''],
+    ['Point-of-view', form.assessPOV || '']
+  ];
+  appendKeyValueTable_(body, assess);
+
+  body.appendParagraph('Writing Review').setHeading(DocumentApp.ParagraphHeading.HEADING2);
+  body.appendParagraph(form.writingReview || '').setSpacingAfter(14);
+}
+
+/** 2-column key/value table with light styling. */
+function appendKeyValueTable_(body, pairs) {
+  const table = body.appendTable();
+  table.setBorderWidth(0);
+  pairs.forEach(([k, v]) => {
+    const row = table.appendTableRow();
+    const c1 = row.appendTableCell(k);
+    const c2 = row.appendTableCell(v);
+
+    c1.setBackgroundColor('#f3f4f6'); // light gray
+    c1.setBold(true);
+    c1.setPaddingTop(6).setPaddingBottom(6).setPaddingLeft(6).setPaddingRight(6);
+    c2.setPaddingTop(6).setPaddingBottom(6).setPaddingLeft(8).setPaddingRight(6);
+  });
+}
